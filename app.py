@@ -105,12 +105,60 @@ st.markdown(
 # ============================================================
 # 3. CARGA DE MODELO, VARIABLES Y RESULTADOS
 # ============================================================
+# El modelo se conserva en GitHub Releases porque supera el límite
+# de carga directa de archivos del repositorio.
+URL_MODELO = (
+    "https://github.com/luisabanis-del/"
+    "ACA1-OLIST-CUSTOMER-INTELLIGENCE/releases/latest/download/"
+    "modelo_random_forest.pkl"
+)
+
 @st.cache_resource
 def cargar_modelo():
-    ruta = os.path.join(BASE_DIR, "modelo_random_forest.pkl")
-    if not os.path.isfile(ruta):
-        raise FileNotFoundError(f"No se encuentra el archivo: {ruta}")
-    return joblib.load(ruta)
+    # Primero intenta utilizar una copia local, si existe.
+    ruta_local = os.path.join(BASE_DIR, "modelo_random_forest.pkl")
+
+    if os.path.isfile(ruta_local):
+        return joblib.load(ruta_local)
+
+    # En Streamlit Cloud descarga el artefacto publicado en el último Release.
+    import tempfile
+    import urllib.request
+
+    carpeta_cache = os.path.join(tempfile.gettempdir(), "olist_customer_intelligence")
+    os.makedirs(carpeta_cache, exist_ok=True)
+    ruta_cache = os.path.join(carpeta_cache, "modelo_random_forest.pkl")
+
+    if not os.path.isfile(ruta_cache) or os.path.getsize(ruta_cache) == 0:
+        ruta_temporal = ruta_cache + ".part"
+        try:
+            request = urllib.request.Request(
+                URL_MODELO,
+                headers={"User-Agent": "Olist-Customer-Intelligence-Streamlit"}
+            )
+            with urllib.request.urlopen(request, timeout=180) as respuesta:
+                with open(ruta_temporal, "wb") as destino:
+                    while True:
+                        bloque = respuesta.read(1024 * 1024)
+                        if not bloque:
+                            break
+                        destino.write(bloque)
+
+            if not os.path.isfile(ruta_temporal) or os.path.getsize(ruta_temporal) == 0:
+                raise RuntimeError("La descarga del modelo terminó sin generar un archivo válido.")
+
+            os.replace(ruta_temporal, ruta_cache)
+
+        except Exception as error:
+            if os.path.exists(ruta_temporal):
+                os.remove(ruta_temporal)
+            raise RuntimeError(
+                "No fue posible descargar modelo_random_forest.pkl desde GitHub Releases. "
+                "Verifica que el archivo esté adjunto al Release más reciente y que su nombre "
+                "sea exactamente modelo_random_forest.pkl."
+            ) from error
+
+    return joblib.load(ruta_cache)
 
 
 @st.cache_data
